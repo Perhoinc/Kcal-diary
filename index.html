@@ -1702,6 +1702,13 @@ $("pedit").addEventListener("click",e=>{
     if(!h.length)h.push({from:"",burn:o.burn,targetLow:o.targetLow,targetHigh:o.targetHigh});
     const e={from:t,burn:v.burn,targetLow:v.targetLow,targetHigh:v.targetHigh};if(h[h.length-1].from===t)h[h.length-1]=e;else h.push(e);v.hist=h}
   write(()=>S.db.doc("settings/main").set(v),"Saved")}));
+// One-time record of the change made on 1 Dec 2026, before burn and targets were kept per day: until then the burn was 2,700
+// and the targets 2,100–2,300 (from the 1 Dec backup); the values in the settings now apply from 1 Dec. Runs once (histSeed), without an undo step.
+function seedHist1Dec(){const st=S.settings;if(st.histSeed||!S.canWrite||!S.raw)return;
+  const old={from:"",burn:2700,targetLow:2100,targetHigh:2300},D="2026-12-01";let h=Array.isArray(st.hist)?st.hist.map(x=>({...x})):[];
+  if(!h.length)h=[old,{from:D,burn:st.burn,targetLow:st.targetLow,targetHigh:st.targetHigh}];
+  else if(h[0].from===""&&!h.some(x=>x.from===D)){const first={...h[0],from:D};h=[old,first,...h.slice(1)]}
+  const v={...st,hist:h,histSeed:1};S.settings=v;S.raw.doc("settings/main").set(v).catch(()=>{})}
 // Burn and targets in effect on a day
 function setFor(date){const st=S.settings,h=Array.isArray(st.hist)?st.hist:[];let r=null;for(const x of h)if(x.from<=date)r=x;
   return r?{burn:Number(r.burn)||st.burn,targetLow:Number(r.targetLow)||st.targetLow,targetHigh:Number(r.targetHigh)||st.targetHigh}:{burn:st.burn,targetLow:st.targetLow,targetHigh:st.targetHigh}}
@@ -1792,7 +1799,7 @@ function startLog(db){
     // A save from an item card leaves the cards as they are: they already show what was saved, and redrawing would drop focus.
     if(S.itemsQuiet&&!S.forceItems){S.itemsQuiet=false;S.itemSig=sig;refreshItemRows()}
     else if(S.forceItems||(sig!==S.itemSig&&!typing)){S.forceItems=false;S.itemSig=sig;renderItems()}mRedraw();render()},onErr);
-  db.doc("settings/main").onSnapshot(d=>{if(d.exists){S.settings={...S.settings,...d.data()};fillSettings()}render();renderWeight()},onErr);
+  db.doc("settings/main").onSnapshot(d=>{if(d.exists){S.settings={...S.settings,...d.data()};fillSettings();seedHist1Dec()}render();renderWeight()},onErr);
 }
 
 // backup
