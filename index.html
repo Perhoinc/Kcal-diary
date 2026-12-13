@@ -431,6 +431,22 @@ details.sec .secbody>.set,details.sec .secbody>.potedit{margin-top:0}
 .stat .k{font-size:12px;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em}
 .stat .v{font-family:var(--f-display);font-size:24px;font-weight:700}
 @media (max-width:440px){.stats{grid-template-columns:1fr 1fr}}
+#stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:440px){#stats{grid-template-columns:1fr 1fr}}
+.hhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.hnav{display:flex;gap:4px}
+.hnav .iconb{border:1px solid var(--line);background:var(--paper);width:40px;height:36px}
+.hnav .iconb:disabled{opacity:.35}
+.hrange{align-self:flex-start}
+.hrange button{padding:7px 12px}
+.hweeks{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:4px 12px;overflow-x:auto}
+.hweeks table{border-collapse:collapse;width:100%;font-size:14px}
+.hweeks th,.hweeks td{text-align:right;padding:7px 4px;border-bottom:1px solid var(--line);white-space:nowrap}
+.hweeks th:first-child,.hweeks td:first-child{text-align:left}
+.hweeks tr:last-child td{border-bottom:0}
+.hweeks th{font-size:12px;font-weight:600;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em}
+.hweeks td{font-variant-numeric:tabular-nums}
+.hweeks td.mut{color:var(--muted)}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-soft);padding:4px 4px 0}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
 
@@ -533,12 +549,15 @@ summary{cursor:pointer;font-weight:600}
 
 
   <section class="history-only" style="display:flex;flex-direction:column;gap:10px">
-    <h2>Last 14 days</h2>
-    <p style="margin:0;font-size:13px;color:var(--ink-soft)">Tap a day in the chart to open it.</p>
+    <div class="hhead"><h2 id="htitle">Last 2 weeks</h2>
+      <div class="hnav"><button class="iconb" id="hprev" type="button" aria-label="Earlier period"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button class="iconb" id="hnext" type="button" aria-label="Later period"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div></div>
+    <div class="seg hrange" id="hrange" role="group" aria-label="Period"><button type="button" data-hr="14">2 weeks</button><button type="button" data-hr="28">4 weeks</button><button type="button" data-hr="91">3 months</button><button type="button" data-hr="all">All</button></div>
     <div class="stats" id="stats"></div>
+    <p style="margin:0;font-size:13px;color:var(--ink-soft)">Tap a day in the chart to open it.</p>
     <div class="chart"><div id="chart"></div>
       <div class="legend"><span><i style="background:var(--accent)"></i>Fully logged</span><span><i style="background:var(--accent-soft);border:1px solid var(--accent)"></i>Partial</span><span><i style="background:var(--ok-soft);border:1px solid var(--ok)"></i>Target range</span></div>
     </div>
+    <div class="hweeks" id="hweeks" hidden></div>
   </section>
 
   <section class="weight-only" style="display:flex;flex-direction:column;gap:10px">
@@ -759,34 +778,69 @@ $("clipbar").addEventListener("click",e=>{
   const b=e.target.closest("[data-paste]");if(!b||!S.canWrite)return;const m=b.dataset.paste;
   write(()=>pasteInto(m),`Pasted ${S.clip.food} into ${m.toLowerCase()}`)});
 
+// ---- History: a chosen period (2 weeks, 4 weeks, 3 months or all), paged back and forth with the arrows
+S.hRange=(()=>{try{const v=localStorage.getItem("kd-hrange");return ["14","28","91","all"].includes(v)?v:"14"}catch(_){return "14"}})();S.hEnd=null;
+const HNAME={"14":"2 weeks","28":"4 weeks","91":"3 months"};
+function histFirst(){let f=null;for(const e of S.entries)if(e.date&&(!f||e.date<f))f=e.date;return f}
+function histWindow(){const today=ymd(new Date()),first=histFirst();
+  if(S.hRange==="all"){const st=first&&first<today?first:shift(today,-13);return {start:st,end:today,first,today}}
+  const len=Number(S.hRange),end=S.hEnd&&S.hEnd<today?S.hEnd:today;return {start:shift(end,-(len-1)),end,first,today,len}}
+const shortDate=(s,y)=>parse(s).toLocaleDateString("en-GB",{day:"numeric",month:"short",...(y?{year:"numeric"}:{})});
 function renderHistory(){
   const {burn,targetLow,targetHigh}=S.settings;
-  const today=ymd(new Date());
-  const days=[];for(let i=13;i>=0;i--)days.push(shift(today,-i));
-  const data=days.map(d=>({d,t:totalFor(d),c:!!(S.days[d]&&S.days[d].complete)}));
+  const w=histWindow(),today=w.today;
+  const tot=new Map();for(const e of S.entries)if(e.date>=w.start&&e.date<=w.end)tot.set(e.date,(tot.get(e.date)||0)+(Number(e.kcal)||0));
+  const days=[];for(let d=w.start;d<=w.end;d=shift(d,1))days.push(d);
+  const data=days.map(d=>({d,t:tot.get(d)||0,c:!!(S.days[d]&&S.days[d].complete)}));
+  // Title and controls
+  const yr=parse(w.start).getFullYear()!==parse(today).getFullYear();
+  $("htitle").textContent=S.hRange==="all"?"All days":w.end===today?`Last ${HNAME[S.hRange]}`:`${shortDate(w.start,yr)} – ${shortDate(w.end,yr||parse(w.end).getFullYear()!==parse(today).getFullYear())}`;
+  $("hrange").querySelectorAll("[data-hr]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.hr===S.hRange)));
+  const nav=S.hRange!=="all";$("hprev").hidden=$("hnext").hidden=!nav;
+  $("hprev").disabled=!w.first||w.start<=w.first;$("hnext").disabled=w.end>=today;
+  // Chart: day labels thin out as bars get narrower (every day, every other day, Mondays, every other Monday, the 1st of each month)
   const W=560,H=200,pl=40,pr=8,pt=10,pb=28,max=Math.max(3000,...data.map(x=>x.t));
-  const y=v=>pt+(H-pt-pb)*(1-v/max),bw=(W-pl-pr)/data.length;
-  let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily kcal, last 14 days">`;
+  const y=v=>pt+(H-pt-pb)*(1-v/max),bw=(W-pl-pr)/data.length,gap=26;
+  const mode=bw>=gap?"day":bw*2>=gap?"day2":bw*7>=gap?"week":bw*14>=gap?"week2":"month";
+  let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily kcal, ${esc($("htitle").textContent)}">`;
   svg+=`<rect x="${pl}" y="${y(targetHigh)}" width="${W-pl-pr}" height="${y(targetLow)-y(targetHigh)}" fill="var(--ok-soft)"/>`;
   [0,1000,2000,3000].filter(v=>v<=max).forEach(v=>{svg+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${v?v/1000+"k":0}</text>`});
   svg+=`<line x1="${pl}" x2="${W-pr}" y1="${y(burn)}" y2="${y(burn)}" stroke="var(--ink-soft)" stroke-dasharray="4 3" stroke-width="1"/><text x="${W-pr}" y="${y(burn)-4}" text-anchor="end" font-size="10" fill="var(--ink-soft)">burn ${n(burn)}</text>`;
-  data.forEach((x,i)=>{const bx=pl+i*bw+bw*.18,w=bw*.64,sel=x.d===S.date;
+  let wk=0;
+  data.forEach((x,i)=>{const thin=bw<8,bx=pl+i*bw+bw*(thin?.1:.18),bwid=bw*(thin?.8:.64),sel=x.d===S.date,d=parse(x.d);
     if(x.t>0){const over=x.t>targetHigh&&x.c;
-      svg+=`<rect x="${bx}" y="${y(x.t)}" width="${w}" height="${y(0)-y(x.t)}" rx="2" fill="${x.c?(over?"var(--over)":"var(--accent)"):"var(--accent-soft)"}" stroke="${x.c?"none":"var(--accent)"}" stroke-width="1"/>`}
-    const d=parse(x.d);
-    svg+=`<text x="${bx+w/2}" y="${H-10}" text-anchor="middle" font-size="10" font-weight="${sel?700:400}" fill="${sel?"var(--ink)":"var(--muted)"}">${d.getDate()}</text>`;
+      svg+=`<rect x="${bx}" y="${y(x.t)}" width="${bwid}" height="${y(0)-y(x.t)}" rx="${thin?0:2}" fill="${x.c?(over?"var(--over)":"var(--accent)"):"var(--accent-soft)"}" stroke="${x.c||thin?"none":"var(--accent)"}" stroke-width="1"/>`}
+    const mon=d.getDay()===1;if(mon)wk++;
+    const show=mode==="day"||(mode==="day2"&&(data.length-1-i)%2===0)||(mode==="week"&&mon)||(mode==="week2"&&mon&&wk%2===1)||(mode==="month"&&d.getDate()===1);
+    if(show){const lab=mode==="month"?d.toLocaleDateString("en-GB",{month:"short"}):(mode==="week"||mode==="week2")&&d.getDate()<=(mode==="week2"?14:7)?`${d.getDate()} ${d.toLocaleDateString("en-GB",{month:"short"})}`:String(d.getDate());
+      svg+=`<text x="${bx+bwid/2}" y="${H-10}" text-anchor="middle" font-size="10" font-weight="${sel?700:400}" fill="${sel?"var(--ink)":"var(--muted)"}">${lab}</text>`}
     svg+=`<rect x="${pl+i*bw}" y="0" width="${bw}" height="${H}" fill="transparent" data-day="${x.d}" style="cursor:pointer"><title>${dayLabel(x.d)}: ${n(x.t)} kcal${x.c?"":" (partial)"}</title></rect>`;
   });
   svg+=`</svg>`;$("chart").innerHTML=svg;
+  // On a narrow screen the chart scrolls sideways: start at the latest days
+  const sc=$("chart").parentElement;if(sc&&sc.scrollWidth>sc.clientWidth)sc.scrollLeft=sc.scrollWidth;
 
-  const comp=Object.keys(S.days).filter(d=>S.days[d].complete&&totalFor(d)>0);
-  const avg=comp.length?comp.reduce((a,d)=>a+totalFor(d),0)/comp.length:0;
-  const def=comp.length?burn-avg:0;
+  // Stats for fully logged days in the period
+  const comp=data.filter(x=>x.c&&x.t>0),part=data.filter(x=>!x.c&&x.t>0).length;
+  const avg=comp.length?comp.reduce((a,x)=>a+x.t,0)/comp.length:0,def=comp.length?burn-avg:0,inT=comp.filter(x=>x.t>=targetLow&&x.t<=targetHigh).length;
   $("stats").innerHTML=`<div class="stat"><div class="k">Avg intake</div><div class="v num">${comp.length?n(avg):"–"}</div></div>
    <div class="stat"><div class="k">Avg deficit</div><div class="v num">${comp.length?n(def):"–"}</div></div>
    <div class="stat"><div class="k">Pace, kg/week</div><div class="v num">${comp.length?(def*7/7700).toFixed(2):"–"}</div></div>
-   <div style="grid-column:1/-1;font-size:12px;color:var(--muted)">Based on ${comp.length} fully logged day${comp.length===1?"":"s"}. About 7,700 kcal is roughly 1 kg of body fat.</div>`;
+   <div class="stat"><div class="k">In target</div><div class="v num">${comp.length?`${inT}<small style="font-size:15px;font-weight:600;color:var(--ink-soft)"> of ${comp.length}</small>`:"–"}</div></div>
+   <div style="grid-column:1/-1;font-size:12px;color:var(--muted)">Based on ${comp.length} fully logged day${comp.length===1?"":"s"} in this period${part?`, leaving out ${part} not marked fully logged`:""}. Deficit and pace use your burn setting of ${n(burn)} kcal. About 7,700 kcal is roughly 1 kg of body fat.</div>`;
+
+  // Week by week, for periods longer than two weeks
+  const hw=$("hweeks");
+  if(data.length<=14){hw.hidden=true;hw.innerHTML="";return}
+  const weeks=[];data.forEach(x=>{if(w.first&&shift(x.d,6-((parse(x.d).getDay()+6)%7))<w.first)return;const d=parse(x.d),mon=shift(x.d,-((d.getDay()+6)%7));let wk=weeks[weeks.length-1];if(!wk||wk.mon!==mon){wk={mon,days:[]};weeks.push(wk)}wk.days.push(x)});
+  hw.hidden=false;
+  hw.innerHTML=`<table><thead><tr><th>Week</th><th>Avg kcal</th><th>Full days</th><th>In target</th></tr></thead><tbody>${weeks.reverse().map(wk=>{
+    const c=wk.days.filter(x=>x.c&&x.t>0),a=c.length?c.reduce((s,x)=>s+x.t,0)/c.length:null,it=c.filter(x=>x.t>=targetLow&&x.t<=targetHigh).length;
+    return `<tr><td>${shortDate(wk.mon,parse(wk.mon).getFullYear()!==parse(today).getFullYear())}</td><td${a==null?' class="mut"':""}>${a==null?"–":n(a)}</td><td>${c.length}/${wk.days.length}</td><td${c.length?"":' class="mut"'}>${c.length?it:"–"}</td></tr>`}).join("")}</tbody></table>`;
 }
+$("hrange").addEventListener("click",e=>{const b=e.target.closest("[data-hr]");if(!b)return;S.hRange=b.dataset.hr;S.hEnd=null;try{localStorage.setItem("kd-hrange",S.hRange)}catch(_){}renderHistory()});
+$("hprev").addEventListener("click",()=>{const w=histWindow();S.hEnd=shift(w.start,-1);renderHistory()});
+$("hnext").addEventListener("click",()=>{const w=histWindow(),e=shift(w.end,w.len||0);S.hEnd=e>=w.today?null:e;renderHistory()});
 
 // ---- Dish panel on Today ----
 function dishCalc(p){const d=S.dish,k=totalOf(p),por=Number(p.portions)||1,ck=Number(p.cookedG)||0;
@@ -1223,6 +1277,7 @@ $("today").onclick=()=>{S.date=ymd(new Date());render()};
 $("chart").addEventListener("click",e=>{const d=e.target.closest("[data-day]");if(d){S.date=d.dataset.day;render();location.hash="today";window.scrollTo(0,0)}});
 function route(){const v=["#history","#weight","#edit"].includes(location.hash)?location.hash.slice(1):"today";document.body.dataset.view=v;
   for(const t of ["today","history","weight","edit"]){const el=$("tab-"+t);if(t===v)el.setAttribute("aria-current","page");else el.removeAttribute("aria-current")}
+  if(v==="history"){const sc=$("chart").parentElement;if(sc)sc.scrollLeft=sc.scrollWidth}
   window.scrollTo(0,0)}
 window.addEventListener("hashchange",route);route();
 $("complete").onchange=e=>{const v=e.target.checked;write(()=>S.db.doc("days/"+S.date).set({complete:v}),v?"Day marked complete":"Day marked partial")};
