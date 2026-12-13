@@ -1,5 +1,5 @@
 // Bump VERSION whenever any file below changes, so installed copies fetch the new files.
-const VERSION = "v34";
+const VERSION = "v35";
 const CACHE = "kcal-diary-" + VERSION;
 const FILES = [
   "./",

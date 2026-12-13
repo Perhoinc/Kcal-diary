@@ -433,6 +433,7 @@ details.sec .secbody>.set,details.sec .secbody>.potedit{margin-top:0}
 @media (max-width:440px){.stats{grid-template-columns:1fr 1fr}}
 #stats{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:440px){#stats{grid-template-columns:1fr 1fr}}
+.setnote{margin:10px 0 0;font-size:12px;color:var(--ink-soft)}
 .hhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .hnav{display:flex;gap:4px}
 .hnav .iconb{border:1px solid var(--line);background:var(--paper);width:40px;height:36px}
@@ -611,6 +612,7 @@ summary{cursor:pointer;font-weight:600}
       <label for="s-prot">Protein target (g a day)</label><input id="s-prot" type="number" step="5" class="num">
       <label for="s-fib">Fibre target (g a day)</label><input id="s-fib" type="number" step="1" class="num">
     </div>
+    <p class="setnote">A new burn or target applies from today. Earlier days keep the ones they had, in History too.</p>
     </div>
   </details>
   <details id="backupbox" class="sec" hidden>
@@ -651,7 +653,7 @@ function showStatus(msg){const s=$("status");s.textContent=msg;s.hidden=!msg}
 
 function render(){
   renderSecSums();
-  const {burn,targetLow,targetHigh}=S.settings;
+  const {burn,targetLow,targetHigh}=setFor(S.date);
   $("datelabel").textContent=dayLabel(S.date);
   $("next").disabled=false;
   $("targetline").textContent=`Target ${n(targetLow)}–${n(targetHigh)} kcal`;
@@ -787,11 +789,11 @@ function histWindow(){const today=ymd(new Date()),first=histFirst();
   const len=Number(S.hRange),end=S.hEnd&&S.hEnd<today?S.hEnd:today;return {start:shift(end,-(len-1)),end,first,today,len}}
 const shortDate=(s,y)=>parse(s).toLocaleDateString("en-GB",{day:"numeric",month:"short",...(y?{year:"numeric"}:{})});
 function renderHistory(){
-  const {burn,targetLow,targetHigh}=S.settings;
   const w=histWindow(),today=w.today;
   const tot=new Map();for(const e of S.entries)if(e.date>=w.start&&e.date<=w.end)tot.set(e.date,(tot.get(e.date)||0)+(Number(e.kcal)||0));
   const days=[];for(let d=w.start;d<=w.end;d=shift(d,1))days.push(d);
-  const data=days.map(d=>({d,t:tot.get(d)||0,c:!!(S.days[d]&&S.days[d].complete)}));
+  const data=days.map(d=>({d,t:tot.get(d)||0,c:!!(S.days[d]&&S.days[d].complete),...setFor(d)}));
+  const last=data[data.length-1],same=data.every(x=>x.burn===last.burn&&x.targetLow===last.targetLow&&x.targetHigh===last.targetHigh);
   // Title and controls
   const yr=parse(w.start).getFullYear()!==parse(today).getFullYear();
   $("htitle").textContent=S.hRange==="all"?"All days":w.end===today?`Last ${HNAME[S.hRange]}`:`${shortDate(w.start,yr)} – ${shortDate(w.end,yr||parse(w.end).getFullYear()!==parse(today).getFullYear())}`;
@@ -803,12 +805,14 @@ function renderHistory(){
   const y=v=>pt+(H-pt-pb)*(1-v/max),bw=(W-pl-pr)/data.length,gap=26;
   const mode=bw>=gap?"day":bw*2>=gap?"day2":bw*7>=gap?"week":bw*14>=gap?"week2":"month";
   let svg=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily kcal, ${esc($("htitle").textContent)}">`;
-  svg+=`<rect x="${pl}" y="${y(targetHigh)}" width="${W-pl-pr}" height="${y(targetLow)-y(targetHigh)}" fill="var(--ok-soft)"/>`;
+  // Target band and burn line follow the values each day had: one piece per run of days with the same values
+  const runs=[];data.forEach((x,i)=>{const r=runs[runs.length-1];if(r&&r.burn===x.burn&&r.targetLow===x.targetLow&&r.targetHigh===x.targetHigh)r.n++;else runs.push({i,n:1,burn:x.burn,targetLow:x.targetLow,targetHigh:x.targetHigh})});
+  runs.forEach(r=>{const x0=pl+r.i*bw,x1=r.i+r.n===data.length?W-pr:pl+(r.i+r.n)*bw;svg+=`<rect x="${x0}" y="${y(r.targetHigh)}" width="${x1-x0}" height="${y(r.targetLow)-y(r.targetHigh)}" fill="var(--ok-soft)"/>`});
   [0,1000,2000,3000].filter(v=>v<=max).forEach(v=>{svg+=`<line x1="${pl}" x2="${W-pr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${pl-6}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="var(--muted)">${v?v/1000+"k":0}</text>`});
-  svg+=`<line x1="${pl}" x2="${W-pr}" y1="${y(burn)}" y2="${y(burn)}" stroke="var(--ink-soft)" stroke-dasharray="4 3" stroke-width="1"/><text x="${W-pr}" y="${y(burn)-4}" text-anchor="end" font-size="10" fill="var(--ink-soft)">burn ${n(burn)}</text>`;
+  svg+=`<path d="${runs.map((r,k)=>{const x0=k?pl+r.i*bw:pl,x1=r.i+r.n===data.length?W-pr:pl+(r.i+r.n)*bw;return `${k?"L":"M"}${x0} ${y(r.burn)} L${x1} ${y(r.burn)}`}).join(" ")}" fill="none" stroke="var(--ink-soft)" stroke-dasharray="4 3" stroke-width="1"/><text x="${W-pr}" y="${y(last.burn)-4}" text-anchor="end" font-size="10" fill="var(--ink-soft)">burn ${n(last.burn)}</text>`;
   let wk=0;
   data.forEach((x,i)=>{const thin=bw<8,bx=pl+i*bw+bw*(thin?.1:.18),bwid=bw*(thin?.8:.64),sel=x.d===S.date,d=parse(x.d);
-    if(x.t>0){const over=x.t>targetHigh&&x.c;
+    if(x.t>0){const over=x.t>x.targetHigh&&x.c;
       svg+=`<rect x="${bx}" y="${y(x.t)}" width="${bwid}" height="${y(0)-y(x.t)}" rx="${thin?0:2}" fill="${x.c?(over?"var(--over)":"var(--accent)"):"var(--accent-soft)"}" stroke="${x.c||thin?"none":"var(--accent)"}" stroke-width="1"/>`}
     const mon=d.getDay()===1;if(mon)wk++;
     const show=mode==="day"||(mode==="day2"&&(data.length-1-i)%2===0)||(mode==="week"&&mon)||(mode==="week2"&&mon&&wk%2===1)||(mode==="month"&&d.getDate()===1);
@@ -822,20 +826,20 @@ function renderHistory(){
 
   // Stats for fully logged days in the period
   const comp=data.filter(x=>x.c&&x.t>0),part=data.filter(x=>!x.c&&x.t>0).length;
-  const avg=comp.length?comp.reduce((a,x)=>a+x.t,0)/comp.length:0,def=comp.length?burn-avg:0,inT=comp.filter(x=>x.t>=targetLow&&x.t<=targetHigh).length;
+  const avg=comp.length?comp.reduce((a,x)=>a+x.t,0)/comp.length:0,def=comp.length?comp.reduce((a,x)=>a+x.burn-x.t,0)/comp.length:0,inT=comp.filter(x=>x.t<=x.targetHigh).length;
   $("stats").innerHTML=`<div class="stat"><div class="k">Avg intake</div><div class="v num">${comp.length?n(avg):"–"}</div></div>
    <div class="stat"><div class="k">Avg deficit</div><div class="v num">${comp.length?n(def):"–"}</div></div>
    <div class="stat"><div class="k">Pace, kg/week</div><div class="v num">${comp.length?(def*7/7700).toFixed(2):"–"}</div></div>
-   <div class="stat"><div class="k">In target</div><div class="v num">${comp.length?`${inT}<small style="font-size:15px;font-weight:600;color:var(--ink-soft)"> of ${comp.length}</small>`:"–"}</div></div>
-   <div style="grid-column:1/-1;font-size:12px;color:var(--muted)">Based on ${comp.length} fully logged day${comp.length===1?"":"s"} in this period${part?`, leaving out ${part} not marked fully logged`:""}. Deficit and pace use your burn setting of ${n(burn)} kcal. About 7,700 kcal is roughly 1 kg of body fat.</div>`;
+   <div class="stat"><div class="k">On target</div><div class="v num">${comp.length?`${inT}<small style="font-size:15px;font-weight:600;color:var(--ink-soft)"> of ${comp.length}</small>`:"–"}</div></div>
+   <div style="grid-column:1/-1;font-size:12px;color:var(--muted)">Based on ${comp.length} fully logged day${comp.length===1?"":"s"} in this period${part?`, leaving out ${part} not marked fully logged`:""}. On target means at or under your upper target${same?` of ${n(last.targetHigh)}`:""}. Deficit and pace use ${same?`your burn setting of ${n(last.burn)} kcal`:"the burn setting each day had"}. About 7,700 kcal is roughly 1 kg of body fat.</div>`;
 
   // Week by week, for periods longer than two weeks
   const hw=$("hweeks");
   if(data.length<=14){hw.hidden=true;hw.innerHTML="";return}
   const weeks=[];data.forEach(x=>{if(w.first&&shift(x.d,6-((parse(x.d).getDay()+6)%7))<w.first)return;const d=parse(x.d),mon=shift(x.d,-((d.getDay()+6)%7));let wk=weeks[weeks.length-1];if(!wk||wk.mon!==mon){wk={mon,days:[]};weeks.push(wk)}wk.days.push(x)});
   hw.hidden=false;
-  hw.innerHTML=`<table><thead><tr><th>Week</th><th>Avg kcal</th><th>Full days</th><th>In target</th></tr></thead><tbody>${weeks.reverse().map(wk=>{
-    const c=wk.days.filter(x=>x.c&&x.t>0),a=c.length?c.reduce((s,x)=>s+x.t,0)/c.length:null,it=c.filter(x=>x.t>=targetLow&&x.t<=targetHigh).length;
+  hw.innerHTML=`<table><thead><tr><th>Week</th><th>Avg kcal</th><th>Full days</th><th>On target</th></tr></thead><tbody>${weeks.reverse().map(wk=>{
+    const c=wk.days.filter(x=>x.c&&x.t>0),a=c.length?c.reduce((s,x)=>s+x.t,0)/c.length:null,it=c.filter(x=>x.t<=x.targetHigh).length;
     return `<tr><td>${shortDate(wk.mon,parse(wk.mon).getFullYear()!==parse(today).getFullYear())}</td><td${a==null?' class="mut"':""}>${a==null?"–":n(a)}</td><td>${c.length}/${wk.days.length}</td><td${c.length?"":' class="mut"'}>${c.length?it:"–"}</td></tr>`}).join("")}</tbody></table>`;
 }
 $("hrange").addEventListener("click",e=>{const b=e.target.closest("[data-hr]");if(!b)return;S.hRange=b.dataset.hr;S.hEnd=null;try{localStorage.setItem("kd-hrange",S.hRange)}catch(_){}renderHistory()});
@@ -1691,7 +1695,16 @@ $("pedit").addEventListener("click",e=>{
   else if(t.matches("[data-rm]")){const r=t.closest(".pi"),nm=r.querySelector('[data-f="food"]').value.trim();r.remove();updatePTot(block);savePreset(block,nm?`Removed ${nm}`:"Removed")}
   else if(t.matches("[data-delp]")){if(t.dataset.sure){S.forcePresets=true;S.openPid=null;write(()=>S.db.doc("presets/"+id).delete(),"Deleted")}else{t.dataset.sure="1";t.querySelector("span").textContent="Tap again to delete"}}
 });
-["s-burn","s-low","s-high","s-goal","s-prot","s-fib"].forEach(id=>$(id).addEventListener("change",()=>{const v={...S.settings,burn:Number($("s-burn").value)||2700,targetLow:Number($("s-low").value)||2100,targetHigh:Number($("s-high").value)||2300,goalKg:Number($("s-goal").value)||79,pTarget:Number($("s-prot").value)||120,fibTarget:Number($("s-fib").value)||35};write(()=>S.db.doc("settings/main").set(v),"Saved")}));
+// Burn and targets are kept with the day they start from (settings.hist), so earlier days keep the values they had.
+// The first change also records the values before it, from the start ("").
+["s-burn","s-low","s-high","s-goal","s-prot","s-fib"].forEach(id=>$(id).addEventListener("change",()=>{const o=S.settings,v={...o,burn:Number($("s-burn").value)||2700,targetLow:Number($("s-low").value)||2100,targetHigh:Number($("s-high").value)||2300,goalKg:Number($("s-goal").value)||79,pTarget:Number($("s-prot").value)||120,fibTarget:Number($("s-fib").value)||35};
+  if(v.burn!==o.burn||v.targetLow!==o.targetLow||v.targetHigh!==o.targetHigh){const t=ymd(new Date());let h=Array.isArray(o.hist)?o.hist.map(x=>({...x})):[];
+    if(!h.length)h.push({from:"",burn:o.burn,targetLow:o.targetLow,targetHigh:o.targetHigh});
+    const e={from:t,burn:v.burn,targetLow:v.targetLow,targetHigh:v.targetHigh};if(h[h.length-1].from===t)h[h.length-1]=e;else h.push(e);v.hist=h}
+  write(()=>S.db.doc("settings/main").set(v),"Saved")}));
+// Burn and targets in effect on a day
+function setFor(date){const st=S.settings,h=Array.isArray(st.hist)?st.hist:[];let r=null;for(const x of h)if(x.from<=date)r=x;
+  return r?{burn:Number(r.burn)||st.burn,targetLow:Number(r.targetLow)||st.targetLow,targetHigh:Number(r.targetHigh)||st.targetHigh}:{burn:st.burn,targetLow:st.targetLow,targetHigh:st.targetHigh}}
 function fillSettings(){$("s-burn").value=S.settings.burn;$("s-low").value=S.settings.targetLow;$("s-high").value=S.settings.targetHigh;$("s-goal").value=S.settings.goalKg;$("s-prot").value=S.settings.pTarget??120;$("s-fib").value=S.settings.fibTarget??35}
 fillSettings();render();
 for(const id of ["qa-meals","qa-items"]){const el=$(id),key="kd-open-"+id;
